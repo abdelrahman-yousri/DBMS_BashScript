@@ -1,19 +1,16 @@
 #!/usr/bin/bash
 
 
-# Locate project folder based on current working directory
 BASE_DIR="$(pwd)"
 LIB_DIR="$BASE_DIR/lib"
 DB_ROOT="$BASE_DIR/databases"
 
-# Global variable used by callers to read trimmed text
+# This variable will be used in most of the scripts
 TRIMMED=""
 
 # Function to remove leading and trailing spaces/tabs from a string
 function trim {
-    local text="$1"
-    # Strip leading spaces/tabs, then strip trailing spaces/tabs using sed
-    TRIMMED=$(echo "$text" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    TRIMMED=$(echo "$1" | sed 's/^[[:space:]]*//' | sed 's/[[:space:]]*$//')
 }
 
 # Create the main databases folder if it does not exist yet
@@ -46,6 +43,6 @@ do
     fi
 done
 
-# Start the interactive loop
+
 start_repl
 exit $?
