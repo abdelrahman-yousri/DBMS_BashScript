@@ -59,13 +59,7 @@ function statement_is_complete {
     do
         ch="${text:$i:1}"
         if [ "$ch" = "'" ]; then
-            # If currently outside single quotes, switch to inside
-            if [ $in_q -eq 0 ]; then
-                in_q=1
-            # Otherwise switch back to outside 
-            else
-                in_q=0
-            fi
+            toggle_quote
         fi
         ((i++))
     done
@@ -150,11 +144,7 @@ function flatten_statement {
     do
         ch="${input:$i:1}"
         if [ "$ch" = "'" ]; then
-            if [ $in_q -eq 0 ]; then
-                in_q=1
-            else
-                in_q=0
-            fi
+            toggle_quote
             out="$out$ch"
             prev_space=0
         # Cases for characters inside the qoute
@@ -218,11 +208,7 @@ function check_single_statement {
     do
         ch="${text:$i:1}"
         if [ "$ch" = "'" ]; then
-            if [ $in_q -eq 0 ]; then
-                in_q=1
-            else
-                in_q=0
-            fi
+            toggle_quote
         # Count semicolons that appear outside single quotes
         elif [ $in_q -eq 0 ] && [ "$ch" = ";" ]; then
             ((count++))

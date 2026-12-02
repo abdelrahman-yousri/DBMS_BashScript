@@ -12,6 +12,14 @@ function trim {
     TRIMMED=$(echo "$1" | sed 's/^[[:space:]]*//' | sed 's/[[:space:]]*$//')
 }
 
+function toggle_quote {
+    if [ $in_q -eq 0 ]; then
+        in_q=1
+    else
+        in_q=0
+    fi
+}
+
 if [ ! -d "$DB_ROOT" ]; then
     mkdir -p "$DB_ROOT"
     if [ $? -ne 0 ]; then
@@ -20,24 +28,11 @@ if [ ! -d "$DB_ROOT" ]; then
     fi
 fi
 
-# Optional library files
-optional_libs="printer storage validator db_ops table_ops dml_ops executor"
-for lib in $optional_libs
+libraries="parser repl printer storage db_ops table_ops dml_ops executor"
+for lib in $libraries
 do
     if [ -f "$LIB_DIR/$lib.sh" ]; then
         source "$LIB_DIR/$lib.sh"
-    fi
-done
-
-# Required library files
-required_libs="parser repl"
-for lib in $required_libs
-do
-    if [ -f "$LIB_DIR/$lib.sh" ]; then
-        source "$LIB_DIR/$lib.sh"
-    else
-        echo "Missing required file: $LIB_DIR/$lib.sh" >&2
-        exit 1
     fi
 done
 
