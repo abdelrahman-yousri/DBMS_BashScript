@@ -1,6 +1,5 @@
 #!/usr/bin/bash
 
-
 BASE_DIR="$(pwd)"
 LIB_DIR="$BASE_DIR/lib"
 DB_ROOT="$BASE_DIR/databases"
@@ -13,7 +12,6 @@ function trim {
     TRIMMED=$(echo "$1" | sed 's/^[[:space:]]*//' | sed 's/[[:space:]]*$//')
 }
 
-# Create the main databases folder if it does not exist yet
 if [ ! -d "$DB_ROOT" ]; then
     mkdir -p "$DB_ROOT"
     if [ $? -ne 0 ]; then
