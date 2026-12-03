@@ -48,8 +48,6 @@ function reset_parsed {
     PARSED_WHERE_TYPE=""
 }
 
-
-
 # Function for check if a word is a reserved SQL keyword (case-insensitive)
 function is_reserved_keyword {
     case "$1" in
