@@ -12,6 +12,10 @@ function trim {
     TRIMMED=$(echo "$1" | sed 's/^[[:space:]]*//' | sed 's/[[:space:]]*$//')
 }
 
+function show_error {
+    echo "ERROR-> $1" >&2
+}
+
 function toggle_quote {
     if [ $in_q -eq 0 ]; then
         in_q=1
@@ -28,7 +32,7 @@ if [ ! -d "$DB_ROOT" ]; then
     fi
 fi
 
-libraries="parser repl printer storage db_ops table_ops dml_ops executor"
+libraries="repl parser executor storage db_ops table_ops dml_ops printer"
 for lib in $libraries
 do
     if [ -f "$LIB_DIR/$lib.sh" ]; then

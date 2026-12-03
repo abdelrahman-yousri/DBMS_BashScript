@@ -8,12 +8,7 @@ STATEMENT_RAW=""          # Holds the multiline statement
 FLAT_STATEMENT=""         # Holds the flattened statemnt
 REPL_ERROR=""             # Hold error messages produced inside REPL functions   
 
-if [ ! "$(type -t show_error)" = "function" ]; then
-    function show_error {
-        echo "ERROR: $1" >&2
-    }
 
-fi
 
 # Function that shows the prompt whether the main or the continuation prompt 
 function show_prompt {
@@ -21,7 +16,7 @@ function show_prompt {
         PROMPT="$PROMPT_CONT"
     elif [ -n "$CURRENT_DB" ]; then
         PROMPT="
-        sql($CURRENT_DB)>> "
+sql($CURRENT_DB)>> "
     else
         PROMPT="$PROMPT_MAIN"
     fi
@@ -253,7 +248,6 @@ function start_repl {
 
         parse_statement "$body"      # this goes to the parser.sh file 
         if [ $? -ne 0 ]; then
-            show_error "$PARSE_ERROR"
             continue
         fi
 

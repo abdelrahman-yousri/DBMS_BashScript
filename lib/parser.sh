@@ -2,7 +2,6 @@
 # Shebang: run this script using Bash
 
 # ---- Results the executor will read ----------------------------------------
-PARSE_ERROR=""
 PARSED_TYPE=""
 PARSED_DB=""
 PARSED_TABLE=""
@@ -31,7 +30,6 @@ NORMALIZED_TYPE=""
 
 # Reset all PARSED_* variables before parsing a new statement
 function reset_parsed {
-    PARSE_ERROR=""
     PARSED_TYPE=""
     PARSED_DB=""
     PARSED_TABLE=""
@@ -50,11 +48,7 @@ function reset_parsed {
     PARSED_WHERE_TYPE=""
 }
 
-# Record an error message and return failure status 1
-function parse_fail {
-    PARSE_ERROR="$1"
-    return 1
-}
+
 
 # Function for check if a word is a reserved SQL keyword (case-insensitive)
 function is_reserved_keyword {
@@ -401,7 +395,7 @@ function parse_where {
     done
 
     if [ $in_q -ne 0 ] || [ $op_pos -le 0 ]; then
-        parse_fail "Syntax error in WHERE: expected <column> <operator> <value>"
+        show_error "in WHERE: expected <column> <operator> <value>"
         return 1
     fi
 
@@ -412,7 +406,7 @@ function parse_where {
     val="$TRIMMED"
 
     if ! is_ident_name "$col" || ! parse_literal "$val"; then
-        parse_fail "Syntax error in WHERE: expected <column> <operator> <value>"
+        show_error "in WHERE: expected <column> <operator> <value>"
         return 1
     fi
 
@@ -435,7 +429,7 @@ function parse_table_and_where {
     text="$TRIMMED"
 
     if [ -z "$text" ]; then
-        parse_fail "Syntax error: expected a table name."
+        show_error "expected a table name."
         return 1
     fi
 
@@ -444,7 +438,7 @@ function parse_table_and_where {
         PARSED_TABLE="$TRIMMED"
         where_part="${text:$((KW_POS + 5))}"
         if ! is_ident_name "$PARSED_TABLE"; then
-            parse_fail "Syntax error: invalid table name."
+            show_error "invalid table name."
             return 1
         fi
         parse_where "$where_part"
@@ -452,7 +446,7 @@ function parse_table_and_where {
     fi
 
     if ! is_ident_name "$text"; then
-        parse_fail "Syntax error: invalid table name."
+        show_error "invalid table name."
         return 1
     fi
 
@@ -467,7 +461,7 @@ function skip_two_words_and_check_name {
     split_first_word "$REST_TEXT"
 
     if ! is_ident_name "$REST_TEXT"; then
-        parse_fail "$2"
+        show_error "$2"
         return 1
     fi
     return 0
@@ -475,7 +469,7 @@ function skip_two_words_and_check_name {
 
 # Parse CREATE DATABASE <name>
 function parse_create_database {
-    if ! skip_two_words_and_check_name "$1" "Syntax error: expected CREATE DATABASE <name>"; then
+    if ! skip_two_words_and_check_name "$1" "expected CREATE DATABASE <name>"; then
         return 1
     fi
 
@@ -486,7 +480,7 @@ function parse_create_database {
 
 # Parse DROP DATABASE <name>
 function parse_drop_database {
-    if ! skip_two_words_and_check_name "$1" "Syntax error: expected DROP DATABASE <name>"; then
+    if ! skip_two_words_and_check_name "$1" "expected DROP DATABASE <name>"; then
         return 1
     fi
 
@@ -499,7 +493,7 @@ function parse_drop_database {
 function parse_use {
     split_first_word "$1"
     if ! is_ident_name "$REST_TEXT"; then
-        parse_fail "Syntax error: expected USE <database name>"
+        show_error "expected USE <database name>"
         return 1
     fi
 
@@ -517,7 +511,7 @@ function parse_list {
     extra="$REST_TEXT"
 
     if [ -n "$extra" ]; then
-        parse_fail "Syntax error: expected SHOW DATABASES or SHOW TABLES"
+        show_error "expected SHOW DATABASES or SHOW TABLES"
         return 1
     fi
 
@@ -531,7 +525,7 @@ function parse_list {
             return 0
             ;;
         *)
-            parse_fail "Syntax error: expected SHOW DATABASES or SHOW TABLES"
+            show_error "expected SHOW DATABASES or SHOW TABLES"
             return 1
             ;;
     esac
@@ -539,7 +533,7 @@ function parse_list {
 
 # Parse DROP TABLE <name>
 function parse_drop_table {
-    if ! skip_two_words_and_check_name "$1" "Syntax error: expected DROP TABLE <name>"; then
+    if ! skip_two_words_and_check_name "$1" "expected DROP TABLE <name>"; then
         return 1
     fi
 
@@ -686,7 +680,7 @@ function extract_outer_parens {
 # Parse CREATE TABLE <name> (<col> <type (int or varchar)> [PRIMARY KEY], ...)
 function parse_create_table {
     local after tname body item err
-    err="Syntax error: expected CREATE TABLE <name> (<col> <type (int or varchar)> [PRIMARY KEY], ...)"
+    err="expected CREATE TABLE <name> (<col> <type (int or varchar)> [PRIMARY KEY], ...)"
 
     # Skip "CREATE" and "TABLE"
     split_first_word "$1"
@@ -694,7 +688,7 @@ function parse_create_table {
     after="$REST_TEXT"
 
     if ! extract_outer_parens "$after"; then
-        parse_fail "$err"
+        show_error "$err"
         return 1
     fi
 
@@ -702,21 +696,21 @@ function parse_create_table {
     body="$INNER_PARENS"
 
     if ! is_ident_name "$tname"; then
-        parse_fail "$err"
+        show_error "$err"
         return 1
     fi
 
     PARSED_TABLE="$tname"
 
     if ! split_values "$body"; then
-        parse_fail "$err"
+        show_error "$err"
         return 1
     fi
 
     for item in "${SPLIT_RESULT[@]}"
     do
         if ! parse_column_def "$item"; then
-            parse_fail "$err"
+            show_error "$err"
             return 1
         fi
     done
@@ -727,8 +721,8 @@ function parse_create_table {
 
 # Parse INSERT INTO <table> VALUES (<value>, ...)
 function parse_insert {
-    local after tname vals_part body item err
-    err="Syntax error: expected INSERT INTO <table> VALUES (<value>, ...)"
+    local after tname vals_part body item err i ch in_q
+    err="expected INSERT INTO <table> VALUES (<value>, ...)"
 
     # Skip "INSERT" and verify "INTO"
     split_first_word "$1"
@@ -736,7 +730,7 @@ function parse_insert {
     case "$FIRST_WORD" in
         [iI][nN][tT][oO]) ;;
         *)
-            parse_fail "$err"
+            show_error "$err"
             return 1
             ;;
     esac
@@ -747,12 +741,12 @@ function parse_insert {
     after="$REST_TEXT"
 
     if ! is_ident_name "$tname"; then
-        parse_fail "$err"
+        show_error "$err"
         return 1
     fi
 
     if ! extract_outer_parens "$after"; then
-        parse_fail "$err"
+        show_error "$err"
         return 1
     fi
 
@@ -762,13 +756,32 @@ function parse_insert {
     case "$vals_part" in
         [vV][aA][lL][uU][eE][sS]) ;;
         *)
-            parse_fail "$err"
+            show_error "$err"
             return 1
             ;;
     esac
 
+    # Reject extra parentheses outside single quotes (such as multiple value rows)
+    in_q=0
+    i=0
+    while [ $i -lt ${#body} ]
+    do
+        ch="${body:$i:1}"
+        if [ "$ch" = "'" ]; then
+            toggle_quote
+        elif [ $in_q -eq 0 ]; then
+            case "$ch" in
+                "(" | ")")
+                    show_error "make sure one row is inserted only"
+                    return 1
+                    ;;
+            esac
+        fi
+        i=$((i + 1))
+    done
+
     if ! split_values "$body"; then
-        parse_fail "$err"
+        show_error "$err"
         return 1
     fi
 
@@ -776,7 +789,7 @@ function parse_insert {
     for item in "${SPLIT_RESULT[@]}"
     do
         if ! parse_literal "$item"; then
-            parse_fail "Syntax error: invalid value '$item' in VALUES."
+            show_error "invalid value '$item' in VALUES."
             return 1
         fi
         PARSED_VALUES+=("$LIT_VALUE")
@@ -794,7 +807,7 @@ function parse_select {
     rest="$REST_TEXT"
 
     if ! find_keyword "$rest" "from"; then
-        parse_fail "Syntax error: expected SELECT <columns | *> FROM <table> [WHERE ...]"
+        show_error "expected SELECT <columns | *> FROM <table> [WHERE ...]"
         return 1
     fi
 
@@ -804,20 +817,20 @@ function parse_select {
     after="$TRIMMED"
 
     if ! split_values "$cols_text"; then
-        parse_fail "Syntax error: expected SELECT <columns | *> FROM <table> [WHERE ...]"
+        show_error "expected SELECT <columns | *> FROM <table> [WHERE ...]"
         return 1
     fi
 
     if [ "${SPLIT_RESULT[0]}" = "*" ]; then
         if [ ${#SPLIT_RESULT[@]} -ne 1 ]; then
-            parse_fail "Syntax error: expected SELECT <columns | *> FROM <table> [WHERE ...]"
+            show_error "expected SELECT <columns | *> FROM <table> [WHERE ...]"
             return 1
         fi
     else
         for item in "${SPLIT_RESULT[@]}"
         do
             if ! is_ident_name "$item"; then
-                parse_fail "Syntax error: invalid column '$item'."
+                show_error "invalid column '$item'."
                 return 1
             fi
         done
@@ -844,7 +857,7 @@ function parse_update {
     rest="$REST_TEXT"
 
     if ! is_ident_name "$PARSED_TABLE"; then
-        parse_fail "Syntax error: expected UPDATE <table> SET <col> = <val> [WHERE ...]"
+        show_error "expected UPDATE <table> SET <col> = <val> [WHERE ...]"
         return 1
     fi
 
@@ -852,7 +865,7 @@ function parse_update {
     case "$FIRST_WORD" in
         [sS][eE][tT]) ;;
         *)
-            parse_fail "Syntax error: expected UPDATE <table> SET <col> = <val> [WHERE ...]"
+            show_error "expected UPDATE <table> SET <col> = <val> [WHERE ...]"
             return 1
             ;;
     esac
@@ -869,7 +882,7 @@ function parse_update {
     fi
 
     if ! split_on_equals "$assign_text"; then
-        parse_fail "Syntax error: expected UPDATE <table> SET <col> = <val> [WHERE ...]"
+        show_error "expected UPDATE <table> SET <col> = <val> [WHERE ...]"
         return 1
     fi
 
@@ -877,7 +890,7 @@ function parse_update {
     val="$RIGHT_SIDE"
 
     if ! is_ident_name "$col" || ! parse_literal "$val"; then
-        parse_fail "Syntax error: expected UPDATE <table> SET <col> = <val> [WHERE ...]"
+        show_error "expected UPDATE <table> SET <col> = <val> [WHERE ...]"
         return 1
     fi
 
@@ -898,7 +911,7 @@ function parse_delete {
     case "$FIRST_WORD" in
         [fF][rR][oO][mM]) ;;
         *)
-            parse_fail "Syntax error: expected DELETE FROM <table> [WHERE ...]"
+            show_error "expected DELETE FROM <table> [WHERE ...]"
             return 1
             ;;
     esac
@@ -918,7 +931,7 @@ function parse_statement {
     stmt="$1"
 
     if [ -z "$stmt" ]; then
-        parse_fail "Empty statement."
+        show_error "Empty statement."
         return 1
     fi
 
@@ -939,7 +952,7 @@ function parse_statement {
                     return $?
                     ;;
                 *)
-                    parse_fail "Syntax error: expected CREATE DATABASE or CREATE TABLE."
+                    show_error "expected CREATE DATABASE or CREATE TABLE."
                     return 1
                     ;;
             esac
@@ -955,7 +968,7 @@ function parse_statement {
                     return $?
                     ;;
                 *)
-                    parse_fail "Syntax error: expected DROP DATABASE or DROP TABLE."
+                    show_error "expected DROP DATABASE or DROP TABLE."
                     return 1
                     ;;
             esac
@@ -985,7 +998,7 @@ function parse_statement {
             return $?
             ;;
         *)
-            parse_fail "Unknown statement '$w1'."
+            show_error "Unknown statement '$w1'."
             return 1
             ;;
     esac
