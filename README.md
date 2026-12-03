@@ -23,18 +23,5 @@ project/
         └── <table>.data   # rows, one per line, fields separated by |
 ```
 
-## Files at a Glance
-
-| File | Responsibility |
-|------|----------------|
-| `dbms.sh` | Locates its own directory, sources `lib/`, starts the REPL |
-| `repl.sh` | Reads input until `;`, flattens it to one line |
-| `parser.sh` | Parses the text into a command type plus parameters |
-| `executor.sh` | runs the matching operation |
-| `db_ops.sh` | Database-level operations (folders) |
-| `table_ops.sh` | Table structure (`.meta` and `.data` files) |
-| `dml_ops.sh` | Row operations |
-| `storage.sh` | The only file that reads or writes the disk |
-| `printer.sh` | SELECT results through zenity |
 
 > **Requirement:** `zenity` must be installed before running the program.

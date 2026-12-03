@@ -1,21 +1,13 @@
 #!/usr/bin/bash
 
-
-
-PROMPT_MAIN="sql>> "      # This prints every time a new statment is entered
-
-PROMPT_CONT="   -> "      # for continuation of statment
-
+PROMPT_MAIN="
+sql>> "                   # This prints every time a new statement is entered
+PROMPT_CONT="   -> "      # for continuation of statement
 PROMPT=""                 # Holds the active prompt chosen by show_prompt function
-
-STATEMENT_RAW=""          # Holds the multiline statment
-
+STATEMENT_RAW=""          # Holds the multiline statement
 FLAT_STATEMENT=""         # Holds the flattened statemnt
-
 REPL_ERROR=""             # Hold error messages produced inside REPL functions   
 
-
-# Check if show_error is not already defined as a function
 if [ ! "$(type -t show_error)" = "function" ]; then
     function show_error {
         echo "ERROR: $1" >&2
@@ -27,12 +19,15 @@ fi
 function show_prompt {
     if [ "$1" = "cont" ]; then
         PROMPT="$PROMPT_CONT"
+    elif [ -n "$CURRENT_DB" ]; then
+        PROMPT="
+        sql($CURRENT_DB)>> "
     else
         PROMPT="$PROMPT_MAIN"
     fi
 }
 
-# Define handle_exit to check if the first line asks to quit the REPL
+# Function to check if the first line asks to quit the REPL
 function handle_exit {
 
     trim "$1"
@@ -46,29 +41,8 @@ function handle_exit {
     esac
 }
 
-# Define statement_is_complete to check for balanced single quotes and a trailing ';'
+# Function to check for a trailing ';'
 function statement_is_complete {
-    local text="$1"
-    # Declare loop index, current character, and quote-state flag
-    local i ch in_q
-    # Start outside single quotes (0 = outside, 1 = inside)
-    in_q=0
-
-    i=0
-    while [ $i -lt ${#text} ]
-    do
-        ch="${text:$i:1}"
-        if [ "$ch" = "'" ]; then
-            toggle_quote
-        fi
-        ((i++))
-    done
-
-    # If in_q is still 1, a single quote was left unclosed, so return 1 which will be error
-    if [ $in_q -ne 0 ]; then
-        return 1
-    fi
-
     trim "$1"
     # Check if the trimmed text ends with a semicolon
     case "$TRIMMED" in
@@ -92,7 +66,7 @@ function read_statement {
         read -e -r -p "$PROMPT" line
         rc=$?
 
-        # If read hit Ctrl+D
+        # If read hit Ctrl+D on new line
         if [ $rc -ne 0 ] && [ -z "$line" ]; then
             if [ -n "$STATEMENT_RAW" ]; then
                 echo "Incomplete statement (no closing ';')." >&2
@@ -110,19 +84,18 @@ function read_statement {
 
         # When STATEMENT_RAW is still empty, we are on the first line of a statement
         if [ -z "$STATEMENT_RAW" ]; then
-            # If the line is blank after trimming, skip it and prompt again
             if [ -z "$TRIMMED" ]; then
                 continue
             fi
-            # If the first line is an exit/quit command, return 1 to leave
+            # If the first line is an exit/quit command, return 1
             if handle_exit "$line"; then
                 return 1
             fi
+            STATEMENT_RAW="$line"
+        else
+            STATEMENT_RAW+=$'\n'"$line"
         fi
 
-        STATEMENT_RAW+="$line"$'\n' # appending lines
-
-        # Check if the accumulated statement now ends with ';' and has closed quotes
         if statement_is_complete "$STATEMENT_RAW"; then
             return 0
         fi
@@ -170,7 +143,7 @@ function flatten_statement {
                         prev_space=1
                     fi
                     ;;
-+                *)
+                *)
                     out="$out$ch"
                     prev_space=0
                     ;;
@@ -217,12 +190,7 @@ function check_single_statement {
     done
 
     # Verifying that statement ends with a semicolon 
-    if [[ "$text" = *";" ]]; then
-        if [ $count -ne 1 ]; then
-            REPL_ERROR="Only one statement at a time, ending with a single ';'."
-            return 1
-        fi
-    else
+    if [[ "$text" != *";" ]] || [ $count -ne 1 ]; then
         REPL_ERROR="Only one statement at a time, ending with a single ';'."
         return 1
     fi
@@ -289,10 +257,7 @@ function start_repl {
             continue
         fi
 
-        if [ "$(type -t execute_statement)" = "function" ]; then
-            execute_statement
-        else
-            print_parsed    # printing for testing phase but not yet.      
-        fi
+        execute_statement
+
     done
 }

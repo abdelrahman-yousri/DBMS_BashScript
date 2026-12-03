@@ -56,11 +56,33 @@ function parse_fail {
     return 1
 }
 
+# Function for check if a word is a reserved SQL keyword (case-insensitive)
+function is_reserved_keyword {
+    case "$1" in
+        [cC][rR][eE][aA][tT][eE] | [dD][aA][tT][aA][bB][aA][sS][eE] | [dD][aA][tT][aA][bB][aA][sS][eE][sS] | \
+        [tT][aA][bB][lL][eE] | [tT][aA][bB][lL][eE][sS] | [dD][rR][oO][pP] | [uU][sS][eE] | \
+        [sS][hH][oO][wW] | [lL][iI][sS][tT] | [iI][nN][sS][eE][rR][tT] | [iI][nN][tT][oO] | \
+        [vV][aA][lL][uU][eE][sS] | [sS][eE][lL][eE][cC][tT] | [fF][rR][oO][mM] | \
+        [wW][hH][eE][rR][eE] | [uU][pP][dD][aA][tT][eE] | [sS][eE][tT] | \
+        [dD][eE][lL][eE][tT][eE] | [pP][rR][iI][mM][aA][rR][yY] | [kK][eE][yY] | \
+        [iI][nN][tT] | [vV][aA][rR][cC][hH][aA][rR])
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
 # Check that a name starts with a letter or underscore and uses letters/digits/_
 function is_ident_name {
     local name="$1"
     local len i ch
     if [ -z "$name" ]; then
+        return 1
+    fi
+
+    if is_reserved_keyword "$name"; then
         return 1
     fi
 
@@ -273,14 +295,6 @@ function find_keyword {
         fi
 
         seg="${text:$i:$klen}"
-        case "$seg" in
-            [fF][rR][oO][mM] | [wW][hH][eE][rR][eE])
-                ;;
-            *)
-                i=$((i + 1))
-                continue
-                ;;
-        esac
 
         # Make sure the keyword matches what we asked for (case-insensitive)
         case "$kw:$seg" in
@@ -349,28 +363,66 @@ function split_on_equals {
     return 0
 }
 
-# Parse a single equality condition: <column> = <value>
+# Parse a single WHERE condition: <column> <op> <value> (=, !=, <>, <, >, <=, >=)
 function parse_where {
-    local cond col val
+    local cond len i ch in_q op_pos op_len col op val
     trim "$1"
     cond="$TRIMMED"
+    len=${#cond}
+    in_q=0
+    op_pos=-1
+    op_len=0
 
-    if ! split_on_equals "$cond"; then
-        parse_fail "Syntax error in WHERE: expected <column> = <value>"
+    i=0
+    while [ $i -lt $len ]
+    do
+        ch="${cond:$i:1}"
+        if [ "$ch" = "'" ]; then
+            toggle_quote
+        elif [ $in_q -eq 0 ]; then
+            if [ $((i + 1)) -lt $len ]; then
+                case "${cond:$i:2}" in
+                    "<=" | ">=" | "<>" | "!=")
+                        op_pos=$i
+                        op_len=2
+                        break
+                        ;;
+                esac
+            fi
+            case "$ch" in
+                "=" | "<" | ">")
+                    op_pos=$i
+                    op_len=1
+                    break
+                    ;;
+            esac
+        fi
+        i=$((i + 1))
+    done
+
+    if [ $in_q -ne 0 ] || [ $op_pos -le 0 ]; then
+        parse_fail "Syntax error in WHERE: expected <column> <operator> <value>"
         return 1
     fi
 
-    col="$LEFT_SIDE"
-    val="$RIGHT_SIDE"
+    trim "${cond:0:$op_pos}"
+    col="$TRIMMED"
+    op="${cond:$op_pos:$op_len}"
+    trim "${cond:$((op_pos + op_len))}"
+    val="$TRIMMED"
 
     if ! is_ident_name "$col" || ! parse_literal "$val"; then
-        parse_fail "Syntax error in WHERE: expected <column> = <value>"
+        parse_fail "Syntax error in WHERE: expected <column> <operator> <value>"
         return 1
+    fi
+
+    if [ "$op" = "<>" ]; then
+        op="!="
     fi
 
     PARSED_HAS_WHERE=1
     PARSED_WHERE_COL="$col"
-    PARSED_WHERE_OP="="
+    PARSED_WHERE_OP="$op"
     PARSED_WHERE_VALUE="$LIT_VALUE"
     PARSED_WHERE_TYPE="$LIT_TYPE"
     return 0
@@ -408,37 +460,38 @@ function parse_table_and_where {
     return 0
 }
 
-# Parse CREATE DATABASE <name>
-function parse_create_database {
-    local rest
+# Shared by CREATE DATABASE, DROP DATABASE and DROP TABLE: skip the first two words
+# and check that the name left in REST_TEXT is valid ($2 is the error message)
+function skip_two_words_and_check_name {
     split_first_word "$1"
     split_first_word "$REST_TEXT"
-    rest="$REST_TEXT"
 
-    if ! is_ident_name "$rest"; then
-        parse_fail "Syntax error: expected CREATE DATABASE <name>"
+    if ! is_ident_name "$REST_TEXT"; then
+        parse_fail "$2"
+        return 1
+    fi
+    return 0
+}
+
+# Parse CREATE DATABASE <name>
+function parse_create_database {
+    if ! skip_two_words_and_check_name "$1" "Syntax error: expected CREATE DATABASE <name>"; then
         return 1
     fi
 
     PARSED_TYPE="CREATE_DATABASE"
-    PARSED_DB="$rest"
+    PARSED_DB="$REST_TEXT"
     return 0
 }
 
 # Parse DROP DATABASE <name>
 function parse_drop_database {
-    local rest
-    split_first_word "$1"
-    split_first_word "$REST_TEXT"
-    rest="$REST_TEXT"
-
-    if ! is_ident_name "$rest"; then
-        parse_fail "Syntax error: expected DROP DATABASE <name>"
+    if ! skip_two_words_and_check_name "$1" "Syntax error: expected DROP DATABASE <name>"; then
         return 1
     fi
 
     PARSED_TYPE="DROP_DATABASE"
-    PARSED_DB="$rest"
+    PARSED_DB="$REST_TEXT"
     return 0
 }
 
@@ -486,18 +539,12 @@ function parse_list {
 
 # Parse DROP TABLE <name>
 function parse_drop_table {
-    local rest
-    split_first_word "$1"
-    split_first_word "$REST_TEXT"
-    rest="$REST_TEXT"
-
-    if ! is_ident_name "$rest"; then
-        parse_fail "Syntax error: expected DROP TABLE <name>"
+    if ! skip_two_words_and_check_name "$1" "Syntax error: expected DROP TABLE <name>"; then
         return 1
     fi
 
     PARSED_TYPE="DROP_TABLE"
-    PARSED_TABLE="$rest"
+    PARSED_TABLE="$REST_TEXT"
     return 0
 }
 
@@ -526,7 +573,7 @@ function normalize_column_type {
 # Strip trailing "PRIMARY KEY" (case-insensitive) separated by space or tab
 function strip_primary_key {
     local text="$1"
-    local len i ch prev_ch suffix
+    local len i ch prev_ch s11
     HAS_PK=0
     CLEAN_COL_DEF="$text"
     len=${#text}
@@ -535,34 +582,25 @@ function strip_primary_key {
         return 0
     fi
 
-    suffix="${text:$((len - 11)):11}"
-    case "$suffix" in
-        [pP][rR][iI][mM][aA][rR][yY][[:space:]][kK][eE][yY]*) ;;
-    esac
-
-    # Check last 11 characters match "primary key" case-insensitively
-    local s11
     s11="${text:$((len - 11)):11}"
     case "$s11" in
-        [pP][rR][iI][mM][aA][rR][yY][ 	][kK][eE][yY])
-            if [ $len -gt 11 ]; then
-                prev_ch="${text:$((len - 12)):1}"
-                if [ "$prev_ch" = " " ] || [ "$prev_ch" = "	" ]; then
-                    HAS_PK=1
-                    i=$((len - 12))
-                    while [ $i -ge 0 ]
-                    do
-                        ch="${text:$i:1}"
-                        if [ "$ch" != " " ] && [ "$ch" != "	" ]; then
-                            break
-                        fi
-                        i=$((i - 1))
-                    done
-                    if [ $i -ge 0 ]; then
-                        CLEAN_COL_DEF="${text:0:$((i + 1))}"
-                    else
-                        CLEAN_COL_DEF=""
+        [pP][rR][iI][mM][aA][rR][yY]*[kK][eE][yY])
+            prev_ch="${text:$((len - 12)):1}"
+            if [ "$prev_ch" = " " ] || [ "$prev_ch" = "	" ]; then
+                HAS_PK=1
+                i=$((len - 12))
+                while [ $i -ge 0 ]
+                do
+                    ch="${text:$i:1}"
+                    if [ "$ch" != " " ] && [ "$ch" != "	" ]; then
+                        break
                     fi
+                    i=$((i - 1))
+                done
+                if [ $i -ge 0 ]; then
+                    CLEAN_COL_DEF="${text:0:$((i + 1))}"
+                else
+                    CLEAN_COL_DEF=""
                 fi
             fi
             ;;
@@ -571,7 +609,7 @@ function strip_primary_key {
 
 # Parse one column definition inside CREATE TABLE (...)
 function parse_column_def {
-    local item name type_part
+    local item name type_part existing
     trim "$1"
     item="$TRIMMED"
 
@@ -585,6 +623,13 @@ function parse_column_def {
     if ! is_ident_name "$name" || ! normalize_column_type "$type_part"; then
         return 1
     fi
+
+    for existing in "${PARSED_COLUMNS[@]}"
+    do
+        if [ "$existing" = "$name" ]; then
+            return 1
+        fi
+    done
 
     if [ $HAS_PK -eq 1 ]; then
         if [ -n "$PARSED_PK" ]; then
@@ -638,19 +683,18 @@ function extract_outer_parens {
     return 0
 }
 
-# Parse CREATE TABLE <name> (<col> <type> [PRIMARY KEY], ...)
+# Parse CREATE TABLE <name> (<col> <type (int or varchar)> [PRIMARY KEY], ...)
 function parse_create_table {
-    local stmt after tname body item
-    trim "$1"
-    stmt="$TRIMMED"
+    local after tname body item err
+    err="Syntax error: expected CREATE TABLE <name> (<col> <type (int or varchar)> [PRIMARY KEY], ...)"
 
     # Skip "CREATE" and "TABLE"
-    split_first_word "$stmt"
+    split_first_word "$1"
     split_first_word "$REST_TEXT"
     after="$REST_TEXT"
 
     if ! extract_outer_parens "$after"; then
-        parse_fail "Syntax error: expected CREATE TABLE <name> (<col> <type> [PRIMARY KEY], ...)"
+        parse_fail "$err"
         return 1
     fi
 
@@ -658,20 +702,21 @@ function parse_create_table {
     body="$INNER_PARENS"
 
     if ! is_ident_name "$tname"; then
-        parse_fail "Syntax error: expected CREATE TABLE <name> (<col> <type> [PRIMARY KEY], ...)"
-        return 1
-    fi
-
-    if ! split_values "$body"; then
-        parse_fail "Syntax error: expected CREATE TABLE <name> (<col> <type> [PRIMARY KEY], ...)"
+        parse_fail "$err"
         return 1
     fi
 
     PARSED_TABLE="$tname"
+
+    if ! split_values "$body"; then
+        parse_fail "$err"
+        return 1
+    fi
+
     for item in "${SPLIT_RESULT[@]}"
     do
         if ! parse_column_def "$item"; then
-            parse_fail "Syntax error: expected CREATE TABLE <name> (<col> <type> [PRIMARY KEY], ...)"
+            parse_fail "$err"
             return 1
         fi
     done
@@ -682,13 +727,19 @@ function parse_create_table {
 
 # Parse INSERT INTO <table> VALUES (<value>, ...)
 function parse_insert {
-    local stmt after tname vals_part body item
-    trim "$1"
-    stmt="$TRIMMED"
+    local after tname vals_part body item err
+    err="Syntax error: expected INSERT INTO <table> VALUES (<value>, ...)"
 
-    # Skip "INSERT" and "INTO"
-    split_first_word "$stmt"
+    # Skip "INSERT" and verify "INTO"
+    split_first_word "$1"
     split_first_word "$REST_TEXT"
+    case "$FIRST_WORD" in
+        [iI][nN][tT][oO]) ;;
+        *)
+            parse_fail "$err"
+            return 1
+            ;;
+    esac
     after="$REST_TEXT"
 
     split_first_word "$after"
@@ -696,12 +747,12 @@ function parse_insert {
     after="$REST_TEXT"
 
     if ! is_ident_name "$tname"; then
-        parse_fail "Syntax error: expected INSERT INTO <table> VALUES (<value>, ...)"
+        parse_fail "$err"
         return 1
     fi
 
     if ! extract_outer_parens "$after"; then
-        parse_fail "Syntax error: expected INSERT INTO <table> VALUES (<value>, ...)"
+        parse_fail "$err"
         return 1
     fi
 
@@ -711,13 +762,13 @@ function parse_insert {
     case "$vals_part" in
         [vV][aA][lL][uU][eE][sS]) ;;
         *)
-            parse_fail "Syntax error: expected INSERT INTO <table> VALUES (<value>, ...)"
+            parse_fail "$err"
             return 1
             ;;
     esac
 
     if ! split_values "$body"; then
-        parse_fail "Syntax error: expected INSERT INTO <table> VALUES (<value>, ...)"
+        parse_fail "$err"
         return 1
     fi
 
@@ -738,11 +789,8 @@ function parse_insert {
 
 # Parse SELECT <col>, ... | * FROM <table> [WHERE <col> = <val>]
 function parse_select {
-    local stmt rest cols_text after item
-    trim "$1"
-    stmt="$TRIMMED"
-
-    split_first_word "$stmt"
+    local rest cols_text after item
+    split_first_word "$1"
     rest="$REST_TEXT"
 
     if ! find_keyword "$rest" "from"; then
@@ -787,11 +835,8 @@ function parse_select {
 
 # Parse UPDATE <table> SET <col> = <val> [WHERE <col> = <val>]
 function parse_update {
-    local stmt rest assign_text cond col val
-    trim "$1"
-    stmt="$TRIMMED"
-
-    split_first_word "$stmt"
+    local rest assign_text cond col val
+    split_first_word "$1"
     rest="$REST_TEXT"
 
     split_first_word "$rest"
@@ -839,18 +884,14 @@ function parse_update {
     PARSED_SET_COLS+=("$col")
     PARSED_SET_VALUES+=("$LIT_VALUE")
     PARSED_SET_TYPES+=("$LIT_TYPE")
-
     PARSED_TYPE="UPDATE"
     return 0
 }
 
 # Parse DELETE FROM <table> [WHERE <col> = <val>]
 function parse_delete {
-    local stmt rest
-    trim "$1"
-    stmt="$TRIMMED"
-
-    split_first_word "$stmt"
+    local rest
+    split_first_word "$1"
     rest="$REST_TEXT"
 
     split_first_word "$rest"
@@ -948,53 +989,4 @@ function parse_statement {
             return 1
             ;;
     esac
-}
-
-# Temporary display of what the parser understood
-function print_parsed {
-    local idx
-    echo "Parsed:"
-    echo "  type    : $PARSED_TYPE"
-    if [ -n "$PARSED_DB" ]; then
-        echo "  database: $PARSED_DB"
-    fi
-    if [ -n "$PARSED_TABLE" ]; then
-        echo "  table   : $PARSED_TABLE"
-    fi
-
-    if [ "$PARSED_TYPE" = "CREATE_TABLE" ]; then
-        idx=0
-        for col in "${PARSED_COLUMNS[@]}"
-        do
-            if [ "$col" = "$PARSED_PK" ]; then
-                echo "  column  : $col ${PARSED_COLTYPES[$idx]}  (PRIMARY KEY)"
-            else
-                echo "  column  : $col ${PARSED_COLTYPES[$idx]}"
-            fi
-            idx=$((idx + 1))
-        done
-    else
-        for col in "${PARSED_COLUMNS[@]}"
-        do
-            echo "  column  : $col"
-        done
-    fi
-
-    idx=0
-    for val in "${PARSED_VALUES[@]}"
-    do
-        echo "  value   : [${PARSED_VALUE_TYPES[$idx]}] $val"
-        idx=$((idx + 1))
-    done
-
-    idx=0
-    for col in "${PARSED_SET_COLS[@]}"
-    do
-        echo "  set     : $col = [${PARSED_SET_TYPES[$idx]}] ${PARSED_SET_VALUES[$idx]}"
-        idx=$((idx + 1))
-    done
-
-    if [ $PARSED_HAS_WHERE -eq 1 ]; then
-        echo "  where   : $PARSED_WHERE_COL $PARSED_WHERE_OP [$PARSED_WHERE_TYPE] $PARSED_WHERE_VALUE"
-    fi
 }
