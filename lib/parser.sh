@@ -1,5 +1,9 @@
 #!/usr/bin/bash
-# Shebang: run this script using Bash
+# Prevent direct execution or treating script arguments as SQL statements
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    echo "ERROR: parser.sh is a library and must be sourced by dbms.sh / repl.sh." >&2
+    exit 1
+fi
 
 # ---- Results the executor will read ----------------------------------------
 PARSED_TYPE=""
@@ -107,10 +111,6 @@ function split_first_word {
     text="$TRIMMED"
     FIRST_WORD=""
     REST_TEXT=""
-
-    if [ -z "$text" ]; then
-        return 1
-    fi
 
     len=${#text}
     i=0
@@ -927,11 +927,6 @@ function parse_statement {
     local stmt w1 w2
     reset_parsed
     stmt="$1"
-
-    if [ -z "$stmt" ]; then
-        show_error "Empty statement."
-        return 1
-    fi
 
     split_first_word "$stmt"
     w1="$FIRST_WORD"

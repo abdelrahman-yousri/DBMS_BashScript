@@ -194,7 +194,7 @@ function check_single_statement {
 
 # function for the main interactive REPL loop
 function start_repl {
-    local body
+    local body rc
 
     # Disable filename tab-completion 
     bind 'set disable-completion on' 2>/dev/null
@@ -240,7 +240,7 @@ function start_repl {
             continue
         fi
 
-        body="${FLAT_STATEMENT%;}"
+        body="${FLAT_STATEMENT:0:-1}"
         trim "$body"
         body="$TRIMMED"
 
