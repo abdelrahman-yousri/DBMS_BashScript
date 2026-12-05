@@ -576,7 +576,7 @@ function strip_primary_key {
 
     s11="${text:$((len - 11)):11}"
     case "$s11" in
-        [pP][rR][iI][mM][aA][rR][yY]*[kK][eE][yY])
+        [pP][rR][iI][mM][aA][rR][yY][\ \	][kK][eE][yY])
             prev_ch="${text:$((len - 12)):1}"
             if [ "$prev_ch" = " " ] || [ "$prev_ch" = "	" ]; then
                 HAS_PK=1

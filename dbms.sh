@@ -41,6 +41,5 @@ do
     fi
 done
 
-
 start_repl
 exit $?

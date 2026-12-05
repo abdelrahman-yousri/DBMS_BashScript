@@ -8,8 +8,6 @@ STATEMENT_RAW=""          # Holds the multiline statement
 FLAT_STATEMENT=""         # Holds the flattened statemnt
 REPL_ERROR=""             # Hold error messages produced inside REPL functions   
 
-
-
 # Function that shows the prompt whether the main or the continuation prompt 
 function show_prompt {
     if [ "$1" = "cont" ]; then
@@ -99,7 +97,7 @@ function read_statement {
     done
 }
 
-# function to collapse whitespace outside single quotes into single spaces
+# Function to collapse whitespace outside single quotes into single spaces
 function flatten_statement {
     local input="$1"
     local out ch i in_q prev_space
@@ -158,7 +156,7 @@ function flatten_statement {
     return 0
 }
 
-# Define check_single_statement to verify there is one statement ending with ';'
+# Function to verify there is one statement ending with ';'
 function check_single_statement {
     local text="$1"
     local i ch in_q count
@@ -192,7 +190,7 @@ function check_single_statement {
     return 0
 }
 
-# function for the main interactive REPL loop
+# Function for the main interactive REPL loop
 function start_repl {
     local body rc
 
@@ -206,7 +204,7 @@ function start_repl {
     # Instructions printed
     echo "Enter your statement, end with ';' and press Enter (exit or Ctrl+D to quit, \\c to cancel)"
 
-    # keep running until exiting
+    # Keep running until exiting
     while true
     do
         read_statement
@@ -240,18 +238,13 @@ function start_repl {
             continue
         fi
 
-        body="${FLAT_STATEMENT:0:-1}"
-        trim "$body"
-        body="$TRIMMED"
-
-        echo "Statement: $body"
-
-        parse_statement "$body"      # this goes to the parser.sh file 
+        trim "${FLAT_STATEMENT:0:-1}"
+        
+        parse_statement "$TRIMMED"      # this goes to the parser.sh file 
         if [ $? -ne 0 ]; then
             continue
         fi
 
-        execute_statement
-
+        execute_statement               # this goes to the executor.sh file
     done
 }
