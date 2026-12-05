@@ -1,193 +1,129 @@
 #!/usr/bin/bash
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DB_ROOT="$SCRIPT_DIR/db_store"
-CURRENT_DB=""
-
-mkdir -p "$DB_ROOT"
-
-show_dbs() {
-    local dbs
-    dbs=$(ls -1 "$DB_ROOT")
-    if [[ -z "$dbs" ]]; then
-        echo "You don't have any database yet."
-    else
-        echo "Your Databases:"
-        echo "$dbs"
-    fi
+# Check if a word is a reserved SQL keyword (case-insensitive)
+is_reserved_word() {
+    local word="${1,,}"
+    case "$word" in
+        select|from|where|insert|into|values|update|set|delete|create|drop|use|show|list|database|databases|table|tables|primary|key|int|varchar|null|and|or|not|as|by|order|group)
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
 }
 
-use_db() {
-    local name="$1"
-    if [[ -n "$name" && -d "$DB_ROOT/$name" ]]; then
-        CURRENT_DB="$name"
-        echo "Successfully connected to '$CURRENT_DB'."
-    else
-        echo "Error: Database '$name' not found."
-    fi
-}
-
+# Create a new table and save its structure in a .meta file
 create_table() {
-    local table="$1"
-
-    if [[ -z "$CURRENT_DB" ]]; then
-        echo "Error: Select a database first (USE <db_name>)."
-        return
+    if [ -z "$CURRENT_DB" ]; then
+        show_error "No database selected. Run USE <database> first."
+        return 1
     fi
 
-    if [[ ! "$table" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]]; then
-        echo "Error: Invalid table name."
-        return
+    # Convert table name and primary key to lowercase
+    local table="${PARSED_TABLE,,}"
+    local pk="${PARSED_PK,,}"
+
+    if is_reserved_word "$table"; then
+        show_error "Table name '$table' is a reserved word."
+        return 1
     fi
 
-    local meta_file="$DB_ROOT/$CURRENT_DB/$table.meta"
-    local data_file="$DB_ROOT/$CURRENT_DB/$table.data"
-
-    if [[ -f "$meta_file" ]]; then
-        echo "Error: Table '$table' already exists."
-        return
+    if table_exists "$table"; then
+        show_error "Table '$table' already exists."
+        return 1
     fi
 
-    read -r -p "Enter number of columns: " col_count
-    if [[ ! "$col_count" =~ ^[1-9][0-9]*$ ]]; then
-        echo "Error: Invalid number of columns."
-        return
+    local col_count="${#PARSED_COLUMNS[@]}"
+    if [ "$col_count" -eq 0 ]; then
+        show_error "Table must have at least one column."
+        return 1
     fi
 
-    local meta_lines=()
-    local used_names=()
-    local has_pk=0
+    local i j col col_type pk_flag
+    local meta_content=""
 
-    for ((i=1; i<=col_count; i++)); do
-        echo "--- Column $i ---"
+    for (( i=0; i<col_count; i++ )); do
+        # Convert column name and type to lowercase
+        col="${PARSED_COLUMNS[$i],,}"
+        col_type="${PARSED_COLTYPES[$i],,}"
 
-        local col_name=""
-        while true; do
-            read -r -p "Column name: " col_name
-            if [[ ! "$col_name" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]]; then
-                echo "Invalid column name, try again."
-                continue
-            fi
-
-            local duplicate=0
-            for name in "${used_names[@]}"; do
-                if [[ "$name" == "$col_name" ]]; then
-                    duplicate=1
-                    break
-                fi
-            done
-
-            if (( duplicate == 1 )); then
-                echo "Column '$col_name' already exists, try another name."
-            else
-                used_names+=("$col_name")
-                break
-            fi
-        done
-
-        local col_type=""
-        while true; do
-            read -r -p "Column type (int/str): " col_type
-            col_type="${col_type,,}"
-            if [[ "$col_type" == "int" || "$col_type" == "str" ]]; then
-                break
-            else
-                echo "Invalid type. Choose 'int' or 'str'."
-            fi
-        done
-
-        local col_pk=""
-        if (( has_pk == 0 )); then
-            read -r -p "Make '$col_name' Primary Key? (y/n): " is_pk
-            if [[ "$is_pk" == "y" || "$is_pk" == "Y" ]]; then
-                col_pk="pk"
-                has_pk=1
-            fi
+        if is_reserved_word "$col"; then
+            show_error "Column name '$col' is a reserved word."
+            return 1
         fi
 
-        meta_lines+=("$col_name|$col_type|$col_pk")
+        # Check for duplicate column names (case-insensitive)
+        for (( j=0; j<i; j++ )); do
+            if [ "${PARSED_COLUMNS[$j],,}" = "$col" ]; then
+                show_error "Duplicate column name '$col'."
+                return 1
+            fi
+        done
+
+        # Check that column type is int, varchar, or varchar(n)
+        if [[ "$col_type" != "int" && "$col_type" != "varchar" ]]; then
+            show_error "Invalid type '$col_type' for column '$col'."
+            return 1
+        fi
+
+        # Mark the primary key column with PK
+        pk_flag=""
+        if [ -n "$pk" ] && [ "$col" = "$pk" ]; then
+            pk_flag="PK"
+        fi
+
+        # Build the .meta content line by line (col|type|PK)
+        if [ "$i" -eq 0 ]; then
+            meta_content="$col|$col_type|$pk_flag"
+        else
+            meta_content="$meta_content"$'\n'"$col|$col_type|$pk_flag"
+        fi
     done
 
-    if (( has_pk == 0 )); then
-        meta_lines[0]="${meta_lines[0]}pk"
-        echo "Note: No PK selected, first column set as Primary Key."
+    if ! write_meta "$table" "$meta_content"; then
+        show_error "Failed to create table '$table'."
+        return 1
     fi
 
-    printf "%s\n" "${meta_lines[@]}" > "$meta_file"
-    touch "$data_file"
-    echo "Table '$table' created successfully."
+    printf "Table '%s' created.\n" "$table"
+    return 0
 }
 
-show_tables() {
-    if [[ -z "$CURRENT_DB" ]]; then
-        echo "Error: Select a database first (USE <db_name>)."
-        return
+# Print all tables in the active database
+list_tables() {
+    if [ -z "$CURRENT_DB" ]; then
+        show_error "No database selected. Run USE <database> first."
+        return 1
     fi
 
-    local found=0
-    echo "Tables in '$CURRENT_DB':"
-    for file in "$DB_ROOT/$CURRENT_DB"/*.meta; do
-        [[ -e "$file" ]] || continue
-        basename "$file" .meta
-        found=1
-    done
-
-    if (( found == 0 )); then
-        echo "No tables found."
+    # Use storage.sh helper to list tables from disk
+    if ! list_table_names; then
+        printf 'No tables.\n'
     fi
+
+    return 0
 }
 
+# Delete a table and its files from the active database
 drop_table() {
-    local table="$1"
-
-    if [[ -z "$CURRENT_DB" ]]; then
-        echo "Error: Select a database first (USE <db_name>)."
-        return
+    if [ -z "$CURRENT_DB" ]; then
+        show_error "No database selected. Run USE <database> first."
+        return 1
     fi
 
-    local meta_file="$DB_ROOT/$CURRENT_DB/$table.meta"
-    local data_file="$DB_ROOT/$CURRENT_DB/$table.data"
+    local table="${PARSED_TABLE,,}"
 
-    if [[ ! -f "$meta_file" ]]; then
-        echo "Error: Table '$table' not found."
-        return
+    if ! table_exists "$table"; then
+        show_error "Table '$table' does not exist."
+        return 1
     fi
 
-    read -r -p "Are you sure you want to drop table '$table'? (y/n): " confirm
-    if [[ "$confirm" == "y" || "$confirm" == "Y" ]]; then
-        rm -f "$meta_file" "$data_file"
-        echo "Table '$table' dropped successfully."
-    else
-        echo "Drop cancelled."
+    if ! remove_table_files "$table"; then
+        show_error "Failed to drop table '$table'."
+        return 1
     fi
+
+    printf "Table '%s' dropped.\n" "$table"
+    return 0
 }
-
-echo "DDL Mode - type 'USE <db>' first, or 'exit' to quit"
-
-while true; do
-    read -r -p "ddl(${CURRENT_DB:-none})> " query
-    query="${query%;}"
-    read -r cmd1 cmd2 cmd3 <<< "$query"
-
-    cmd1="${cmd1^^}"
-    cmd2_upper="${cmd2^^}"
-
-    if [[ "$cmd1" == "EXIT" || "$cmd1" == "QUIT" ]]; then
-        echo "GoodBye"
-        break
-    elif [[ -z "$cmd1" ]]; then
-        continue
-    elif [[ "$cmd1" == "SHOW" && "$cmd2_upper" == "DATABASES" ]]; then
-        show_dbs
-    elif [[ "$cmd1" == "USE" ]]; then
-        use_db "$cmd2"
-    elif [[ "$cmd1" == "CREATE" && "$cmd2_upper" == "TABLE" ]]; then
-        create_table "$cmd3"
-    elif [[ "$cmd1" == "SHOW" && "$cmd2_upper" == "TABLES" ]]; then
-        show_tables
-    elif [[ "$cmd1" == "DROP" && "$cmd2_upper" == "TABLE" ]]; then
-        drop_table "$cmd3"
-    else
-        echo "Syntax Error"
-    fi
-done
