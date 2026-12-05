@@ -6,7 +6,8 @@ PROMPT_CONT="   -> "      # for continuation of statement
 PROMPT=""                 # Holds the active prompt chosen by show_prompt function
 STATEMENT_RAW=""          # Holds the multiline statement
 FLAT_STATEMENT=""         # Holds the flattened statemnt
-REPL_ERROR=""             # Hold error messages produced inside REPL functions   
+GUIDE_FILE="$BASE_DIR/guide.txt"   # Text file displayed by the \? command
+REPL_ERROR=""           # Hold error messages produced inside REPL functions   
 
 # Function that shows the prompt whether the main or the continuation prompt 
 function show_prompt {
@@ -83,6 +84,11 @@ function read_statement {
             # If the first line is an exit/quit command, return 1
             if handle_exit "$line"; then
                 return 1
+            fi
+            # If the first line asks for the guide, show it and wait for a new statement
+            if [ "$TRIMMED" = '\?' ] || [ "$TRIMMED" = '\?;' ]; then
+                cat "$GUIDE_FILE"
+                return 2
             fi
             STATEMENT_RAW="$line"
         else
@@ -202,7 +208,7 @@ function start_repl {
     bind 'set enable-bracketed-paste off' 2>/dev/null
 
     # Instructions printed
-    echo "Enter your statement, end with ';' and press Enter (exit or Ctrl+D to quit, \\c to cancel)"
+    echo "Enter your statement, end with ';' and press Enter (exit or Ctrl+D to quit, \\c to cancel, \\? for guide)"
 
     # Keep running until exiting
     while true

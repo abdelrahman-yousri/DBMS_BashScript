@@ -1,0 +1,74 @@
+=============================== GUIDE ===============================
+
+Every statement ends with a single ';' and may span several lines.
+Keywords are case-insensitive. Names (databases, tables, columns) must
+start with a letter or '_' and contain only letters, digits and '_'.
+
+SPECIAL COMMANDS (type them on their own line)
+  \?                  show this guide
+  \c                  cancel the statement you are typing
+  exit | quit | \q    leave (Ctrl+D also works)
+
+STATEMENTS
+  CREATE DATABASE <name>;
+  DROP DATABASE <name>;
+  USE <name>;
+  SHOW DATABASES;             (LIST also works instead of SHOW)
+  SHOW TABLES;
+
+  CREATE TABLE <name> (<col> <int|varchar> [PRIMARY KEY], ...);
+  DROP TABLE <name>;
+  INSERT INTO <table> VALUES (<value>, ...);
+  SELECT <col>, ... | * FROM <table> [WHERE <col> <op> <value>];
+  UPDATE <table> SET <col> = <value> [WHERE <col> <op> <value>];
+  DELETE FROM <table> [WHERE <col> <op> <value>];
+
+VALUES
+  'text' in single quotes, or a whole number such as 25 or -10.
+
+WHERE OPERATORS
+  =   !=   <>   <   >   <=   >=
+
+EXAMPLES
+  CREATE TABLE users (id int PRIMARY KEY, name varchar);
+  INSERT INTO users VALUES (1, 'Ali');
+  SELECT * FROM users WHERE id = 1;
+  UPDATE users SET name = 'Omar' WHERE id = 1;
+  DELETE FROM users WHERE id = 1;
+
+LIMITATIONS
+  - Column types: only int and varchar.
+      OK:      CREATE TABLE items (id int, name varchar);
+      Not OK:  price decimal(10,2)     bio varchar(50)
+
+  - Numbers are whole integers only.
+      OK:      -5      25
+      Not OK:  3.14    +5
+
+  - Strings cannot contain ' (no '' escape) or | and cannot span lines.
+      OK:      'Ali'
+      Not OK:  'It''s Ali'     'a|b'
+
+  - NULL is not supported.
+      Not OK:  INSERT INTO users VALUES ('Sara', NULL);
+
+  - INSERT needs every column, in table order, one row at a time.
+      OK:      INSERT INTO users VALUES (1, 'Omar');
+      Not OK:  INSERT INTO users (name, id) VALUES ('Omar', 1);
+               INSERT INTO users VALUES (1, 'A'), (2, 'B');
+
+  - WHERE takes one condition only (no AND / OR).
+      OK:      SELECT * FROM users WHERE id = 1;
+      Not OK:  SELECT * FROM users WHERE id = 1 AND name = 'Ali';
+
+  - UPDATE sets one column only.
+      OK:      UPDATE users SET name = 'Ali' WHERE id = 1;
+      Not OK:  UPDATE users SET name = 'Ali', id = 2 WHERE id = 1;
+
+  - One statement at a time, and at most one PRIMARY KEY column.
+
+  - SQL keywords (select, table, int, key, ...) cannot be used as names.
+
+  - Very large numbers lose precision in WHERE comparisons.
+
+=====================================================================
