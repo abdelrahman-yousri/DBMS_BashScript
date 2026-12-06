@@ -2,7 +2,7 @@
 
 PROMPT_MAIN="
 dasql>> "                   # This prints every time a new statement is entered
-PROMPT_CONT="   -> "      # for continuation of statement
+PROMPT_CONT="     -> "      # for continuation of statement
 PROMPT=""                 # Holds the active prompt chosen by show_prompt function
 STATEMENT_RAW=""          # Holds the multiline statement
 FLAT_STATEMENT=""         # Holds the flattened statemnt
