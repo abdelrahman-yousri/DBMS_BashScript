@@ -1,8 +1,12 @@
 =============================== GUIDE ===============================
 
 Every statement ends with a single ';' and may span several lines.
-Keywords are case-insensitive. Names (databases, tables, columns) must
-start with a letter or '_' and contain only letters, digits and '_'.
+Keywords are case-insensitive: SELECT, select and SeLeCt all work.
+Names (databases, tables, columns) must start with a letter or '_' and
+contain only letters, digits and '_'.
+
+Names are case-insensitive too: Users, USERS and users are the same
+table. Names are stored and shown in lowercase. Values keep their case.
 
 SPECIAL COMMANDS (type them on their own line)
   \?                  show this guide
@@ -65,10 +69,21 @@ LIMITATIONS
       OK:      UPDATE users SET name = 'Ali' WHERE id = 1;
       Not OK:  UPDATE users SET name = 'Ali', id = 2 WHERE id = 1;
 
+  - Names ignore upper and lower case, so two columns cannot differ
+    only by case. String values are compared exactly.
+      OK:      CREATE TABLE Staff (Id int, Name varchar);
+               SELECT name FROM staff WHERE id = 1;
+      Not OK:  CREATE TABLE t (id int, ID int);
+      Note:    WHERE name = 'ali' does not match 'Ali'.
+
   - One statement at a time, and at most one PRIMARY KEY column.
 
-  - SQL keywords (select, table, int, key, ...) cannot be used as names.
-
-  - Very large numbers lose precision in WHERE comparisons.
+  - These words cannot be used as names, in any case:
+      create database databases table tables drop use show list
+      insert into values select from where update set delete
+      primary key int varchar null and or not as by order group
+      Not OK:  CREATE TABLE order (id int);
+               CREATE TABLE t (Group varchar);
 
 =====================================================================
+
