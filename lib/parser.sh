@@ -5,13 +5,13 @@ PARSED_TYPE=""             # Statement kind (SELECT, INSERT, ...)
 PARSED_DB=""               # Database name
 PARSED_TABLE=""            # Table name
 PARSED_COLUMNS=()          # Column names (CREATE TABLE / SELECT)
-PARSED_COLTYPES=()         # Column types: int or varchar
+PARSED_COLTYPES=()         # Column types as typed (table_ops.sh checks int/varchar)
 PARSED_PK=""               # Primary key column
 PARSED_VALUES=()           # INSERT values
 PARSED_VALUE_TYPES=()      # INSERT value types: STRING or NUMBER
-PARSED_SET_COLS=()         # UPDATE SET column
-PARSED_SET_VALUES=()       # UPDATE SET value
-PARSED_SET_TYPES=()        # UPDATE SET value type
+PARSED_SET_COL=""          # UPDATE SET column
+PARSED_SET_VALUE=""        # UPDATE SET value
+PARSED_SET_TYPE=""         # UPDATE SET value type
 PARSED_HAS_WHERE=0         # 1 if WHERE exists, else 0
 PARSED_WHERE_COL=""        # WHERE column
 PARSED_WHERE_OP=""         # WHERE operator
@@ -25,7 +25,6 @@ LIT_TYPE=""                # Type from parse_literal
 KW_POS=-1                  # Position from find_keyword
 FIRST_WORD=""              # First word from split_first_word
 REST_TEXT=""               # Remaining text from split_first_word
-NORMALIZED_TYPE=""         # Type from normalize_column_type
 
 # Reset all PARSED_* variables before parsing a new statement
 function reset_parsed {
@@ -37,32 +36,14 @@ function reset_parsed {
     PARSED_PK=""
     PARSED_VALUES=()
     PARSED_VALUE_TYPES=()
-    PARSED_SET_COLS=()
-    PARSED_SET_VALUES=()
-    PARSED_SET_TYPES=()
+    PARSED_SET_COL=""
+    PARSED_SET_VALUE=""
+    PARSED_SET_TYPE=""
     PARSED_HAS_WHERE=0
     PARSED_WHERE_COL=""
     PARSED_WHERE_OP=""
     PARSED_WHERE_VALUE=""
     PARSED_WHERE_TYPE=""
-}
-
-# Function for check if a word is a reserved SQL keyword (case-insensitive)
-function is_reserved_keyword {
-    case "$1" in
-        [cC][rR][eE][aA][tT][eE] | [dD][aA][tT][aA][bB][aA][sS][eE] | [dD][aA][tT][aA][bB][aA][sS][eE][sS] | \
-        [tT][aA][bB][lL][eE] | [tT][aA][bB][lL][eE][sS] | [dD][rR][oO][pP] | [uU][sS][eE] | \
-        [sS][hH][oO][wW] | [lL][iI][sS][tT] | [iI][nN][sS][eE][rR][tT] | [iI][nN][tT][oO] | \
-        [vV][aA][lL][uU][eE][sS] | [sS][eE][lL][eE][cC][tT] | [fF][rR][oO][mM] | \
-        [wW][hH][eE][rR][eE] | [uU][pP][dD][aA][tT][eE] | [sS][eE][tT] | \
-        [dD][eE][lL][eE][tT][eE] | [pP][rR][iI][mM][aA][rR][yY] | [kK][eE][yY] | \
-        [iI][nN][tT] | [vV][aA][rR][cC][hH][aA][rR])
-            return 0
-            ;;
-        *)
-            return 1
-            ;;
-    esac
 }
 
 # Check that a name starts with a letter or underscore and uses letters/digits/_
@@ -73,10 +54,6 @@ function is_ident_name {
         return 1
     fi
 
-    if is_reserved_keyword "$name"; then
-        return 1
-    fi
-
     len=${#name}
     i=0
     while [ $i -lt $len ]
@@ -84,12 +61,12 @@ function is_ident_name {
         ch="${name:$i:1}"
         if [ $i -eq 0 ]; then
             case "$ch" in
-                [a-zA-Z_]*) ;;
+                [a-zA-Z_]) ;;
                 *) return 1 ;;
             esac
         else
             case "$ch" in
-                [a-zA-Z0-9_]*) ;;
+                [a-zA-Z0-9_]) ;;
                 *) return 1 ;;
             esac
         fi
@@ -209,7 +186,7 @@ function parse_number_literal {
             continue
         fi
         case "$ch" in
-            [0-9]*)
+            [0-9])
                 digit_seen=1
                 ;;
             *)
@@ -533,26 +510,6 @@ function parse_drop_table {
     return 0
 }
 
-# Validate column datatype: only exact 'int' or 'varchar' allowed
-function normalize_column_type {
-    local raw="$1"
-    NORMALIZED_TYPE=""
-
-    case "$raw" in
-        [iI][nN][tT])
-            NORMALIZED_TYPE="int"
-            return 0
-            ;;
-        [vV][aA][rR][cC][hH][aA][rR])
-            NORMALIZED_TYPE="varchar"
-            return 0
-            ;;
-        *)
-            return 1
-            ;;
-    esac
-}
-
 # Strip trailing "PRIMARY KEY" (case-insensitive) separated by a space
 function strip_primary_key {
     local text="$1"
@@ -580,7 +537,7 @@ function strip_primary_key {
 # Parse one column definition inside CREATE TABLE (...)
 function parse_column_def {
     local item="$1"
-    local name type_part existing
+    local name type_part
 
     strip_primary_key "$item"
     item="$CLEAN_COL_DEF"
@@ -589,16 +546,10 @@ function parse_column_def {
     name="$FIRST_WORD"
     type_part="$REST_TEXT"
 
-    if ! is_ident_name "$name" || ! normalize_column_type "$type_part"; then
+    # The type (int or varchar) and duplicate column names are checked in table_ops.sh
+    if ! is_ident_name "$name"; then
         return 1
     fi
-
-    for existing in "${PARSED_COLUMNS[@]}"
-    do
-        if [ "$existing" = "$name" ]; then
-            return 1
-        fi
-    done
 
     if [ $HAS_PK -eq 1 ]; then
         if [ -n "$PARSED_PK" ]; then
@@ -608,7 +559,7 @@ function parse_column_def {
     fi
 
     PARSED_COLUMNS+=("$name")
-    PARSED_COLTYPES+=("$NORMALIZED_TYPE")
+    PARSED_COLTYPES+=("$type_part")
     return 0
 }
 
@@ -866,9 +817,9 @@ function parse_update {
         return 1
     fi
 
-    PARSED_SET_COLS+=("$col")
-    PARSED_SET_VALUES+=("$LIT_VALUE")
-    PARSED_SET_TYPES+=("$LIT_TYPE")
+    PARSED_SET_COL="$col"
+    PARSED_SET_VALUE="$LIT_VALUE"
+    PARSED_SET_TYPE="$LIT_TYPE"
     PARSED_TYPE="UPDATE"
     return 0
 }

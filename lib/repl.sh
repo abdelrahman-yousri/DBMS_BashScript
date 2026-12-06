@@ -1,7 +1,7 @@
 #!/usr/bin/bash
 
 PROMPT_MAIN="
-sql>> "                   # This prints every time a new statement is entered
+dasql>> "                   # This prints every time a new statement is entered
 PROMPT_CONT="   -> "      # for continuation of statement
 PROMPT=""                 # Holds the active prompt chosen by show_prompt function
 STATEMENT_RAW=""          # Holds the multiline statement
@@ -15,17 +15,15 @@ function show_prompt {
         PROMPT="$PROMPT_CONT"
     elif [ -n "$CURRENT_DB" ]; then
         PROMPT="
-sql($CURRENT_DB)>> "
+dasql($CURRENT_DB)>> "
     else
         PROMPT="$PROMPT_MAIN"
     fi
 }
 
-# Function to check if the first line asks to quit the REPL
+# Function to check if the first line (already trimmed) asks to quit the REPL
 function handle_exit {
-
-    trim "$1"
-    case "$TRIMMED" in
+    case "$1" in
         [eE][xX][iI][tT] | [eE][xX][iI][tT]\; | [qQ][uU][iI][tT] | [qQ][uU][iI][tT]\; | \\q | \\q\;)
             return 0
             ;;
@@ -82,7 +80,7 @@ function read_statement {
                 continue
             fi
             # If the first line is an exit/quit command, return 1
-            if handle_exit "$line"; then
+            if handle_exit "$TRIMMED"; then
                 return 1
             fi
             # If the first line asks for the guide, show it and wait for a new statement
@@ -188,8 +186,8 @@ function check_single_statement {
         ((i++))
     done
 
-    # Verifying that statement ends with a semicolon 
-    if [[ "$text" != *";" ]] || [ $count -ne 1 ]; then
+    # read_statement already made sure the statement ends with ';'
+    if [ $count -ne 1 ]; then
         REPL_ERROR="Only one statement at a time, ending with a single ';'."
         return 1
     fi
