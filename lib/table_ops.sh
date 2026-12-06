@@ -2,7 +2,7 @@
 
 # Check if a word is a reserved SQL keyword (case-insensitive)
 is_reserved_word() {
-    local word="${1,,}"
+    local word="$1"
     case "$word" in
         select|from|where|insert|into|values|update|set|delete|create|drop|use|show|list|database|databases|table|tables|primary|key|int|varchar|null|and|or|not|as|by|order|group)
             return 0
@@ -61,7 +61,13 @@ create_table() {
             fi
         done
 
-        # Check that column type is int, varchar, or varchar(n)
+        # Only PRIMARY KEY may follow the type, so any other extra word is an error
+        if [[ "$col_type" == *" "* ]]; then
+            show_error "Only PRIMARY KEY may follow the type."
+            return 1
+        fi
+
+        # Check that column type is int or varchar
         if [[ "$col_type" != "int" && "$col_type" != "varchar" ]]; then
             show_error "Invalid type '$col_type' for column '$col'."
             return 1
