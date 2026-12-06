@@ -198,7 +198,7 @@ function check_single_statement {
 
 # Function for the main interactive REPL loop
 function start_repl {
-    local body rc
+    local rc
 
     # Disable filename tab-completion 
     bind 'set disable-completion on' 2>/dev/null
@@ -208,7 +208,31 @@ function start_repl {
     bind 'set enable-bracketed-paste off' 2>/dev/null
 
     # Instructions printed
-    echo "Enter your statement, end with ';' and press Enter (exit or Ctrl+D to quit, \\c to cancel, \\? for guide)"
+    cat <<'EOF'
+              _    _      _                          
+             | |  | |    | |                         
+             | |  | | ___| | ___ ___  _ __ ___   ___ 
+             | |/\| |/ _ \ |/ __/ _ \| '_ ` _ \ / _ \
+             \  /\  /  __/ | (_| (_) | | | | | |  __/
+              \/  \/ \___|_|\___\___/|_| |_| |_|\___|
+
+                             _        
+                            | |       
+                            | |_ ___  
+                            | __/ _ \ 
+                            | || (_) |
+                             \__\___/ 
+
+     ______            ___  _         _       _____  _____ _        _    
+     |  _  \          / _ \| |       | |     /  ___||  _  | |      | |
+     | | | |___  ___ / /_\ \ |__   __| | ___ \ `--. | | | | |      | |
+     | | | / _ \/ __||  _  | '_ \ / _` |/ _ \ `--. \| | | | |      | |
+     | |/ / (_) \__ \| | | | |_) | (_| | (_) /\__/ /\ \/' / |____  |_|
+     |___/ \___/|___/\_| |_/_.__/ \__,_|\___/\____/  \_/\_\_____/  (_)
+                                                                                                  
+    
+Enter your statement, end with ';' and press Enter (exit or Ctrl+D to quit, \c to cancel, \? for guide)
+EOF
 
     # Keep running until exiting
     while true

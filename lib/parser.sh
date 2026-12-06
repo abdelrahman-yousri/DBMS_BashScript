@@ -1,36 +1,31 @@
 #!/usr/bin/bash
-# Prevent direct execution or treating script arguments as SQL statements
-if [ "${BASH_SOURCE[0]}" = "$0" ]; then
-    echo "ERROR: parser.sh is a library and must be sourced by dbms.sh / repl.sh." >&2
-    exit 1
-fi
 
 # ---- Results the executor will read ----------------------------------------
-PARSED_TYPE=""
-PARSED_DB=""
-PARSED_TABLE=""
-PARSED_COLUMNS=()
-PARSED_COLTYPES=()
-PARSED_PK=""
-PARSED_VALUES=()
-PARSED_VALUE_TYPES=()
-PARSED_SET_COLS=()
-PARSED_SET_VALUES=()
-PARSED_SET_TYPES=()
-PARSED_HAS_WHERE=0
-PARSED_WHERE_COL=""
-PARSED_WHERE_OP=""
-PARSED_WHERE_VALUE=""
-PARSED_WHERE_TYPE=""
+PARSED_TYPE=""             # Statement kind (SELECT, INSERT, ...)
+PARSED_DB=""               # Database name
+PARSED_TABLE=""            # Table name
+PARSED_COLUMNS=()          # Column names (CREATE TABLE / SELECT)
+PARSED_COLTYPES=()         # Column types: int or varchar
+PARSED_PK=""               # Primary key column
+PARSED_VALUES=()           # INSERT values
+PARSED_VALUE_TYPES=()      # INSERT value types: STRING or NUMBER
+PARSED_SET_COLS=()         # UPDATE SET column
+PARSED_SET_VALUES=()       # UPDATE SET value
+PARSED_SET_TYPES=()        # UPDATE SET value type
+PARSED_HAS_WHERE=0         # 1 if WHERE exists, else 0
+PARSED_WHERE_COL=""        # WHERE column
+PARSED_WHERE_OP=""         # WHERE operator
+PARSED_WHERE_VALUE=""      # WHERE value
+PARSED_WHERE_TYPE=""       # WHERE value type
 
 # ---- Scratch globals used by helpers ---------------------------------------
-SPLIT_RESULT=()
-LIT_VALUE=""
-LIT_TYPE=""
-KW_POS=-1
-FIRST_WORD=""
-REST_TEXT=""
-NORMALIZED_TYPE=""
+SPLIT_RESULT=()            # Output of split_values
+LIT_VALUE=""               # Value from parse_literal
+LIT_TYPE=""                # Type from parse_literal
+KW_POS=-1                  # Position from find_keyword
+FIRST_WORD=""              # First word from split_first_word
+REST_TEXT=""               # Remaining text from split_first_word
+NORMALIZED_TYPE=""         # Type from normalize_column_type
 
 # Reset all PARSED_* variables before parsing a new statement
 function reset_parsed {
@@ -106,9 +101,8 @@ function is_ident_name {
 
 # Split text into FIRST_WORD and REST_TEXT without globbing '*' or collapsing quoted spaces
 function split_first_word {
-    local text len i ch
-    trim "$1"
-    text="$TRIMMED"
+    local text="$1"
+    local len i ch
     FIRST_WORD=""
     REST_TEXT=""
 
@@ -117,15 +111,14 @@ function split_first_word {
     while [ $i -lt $len ]
     do
         ch="${text:$i:1}"
-        if [ "$ch" = " " ] || [ "$ch" = "	" ]; then
+        if [ "$ch" = " " ]; then
             break
         fi
         FIRST_WORD="$FIRST_WORD$ch"
         i=$((i + 1))
     done
 
-    trim "${text:$i}"
-    REST_TEXT="$TRIMMED"
+    REST_TEXT="${text:$((i + 1))}"
     return 0
 }
 
@@ -205,9 +198,6 @@ function parse_number_literal {
     local t="$1"
     local len i ch digit_seen
     len=${#t}
-    if [ $len -eq 0 ]; then
-        return 1
-    fi
 
     i=0
     digit_seen=0
@@ -240,9 +230,7 @@ function parse_number_literal {
 
 # Parse a literal value ('string' or integer) into LIT_VALUE and LIT_TYPE
 function parse_literal {
-    local t
-    trim "$1"
-    t="$TRIMMED"
+    local t="$1"
     LIT_VALUE=""
     LIT_TYPE=""
 
@@ -267,7 +255,7 @@ function find_keyword {
     KW_POS=-1
     in_q=0
 
-    if [ $klen -eq 0 ] || [ $len -lt $klen ]; then
+    if [ $len -lt $klen ]; then
         return 1
     fi
 
@@ -289,12 +277,18 @@ function find_keyword {
         seg="${text:$i:$klen}"
 
         # Make sure the keyword matches what we asked for (case-insensitive)
-        case "$kw:$seg" in
-            [fF][rR][oO][mM]:[fF][rR][oO][mM] | [wW][hH][eE][rR][eE]:[wW][hH][eE][rR][eE])
+        case "$kw" in
+            [fF][rR][oO][mM])
+                case "$seg" in
+                    [fF][rR][oO][mM]) ;;
+                    *) i=$((i + 1)); continue ;;
+                esac
                 ;;
-            *)
-                i=$((i + 1))
-                continue
+            [wW][hH][eE][rR][eE])
+                case "$seg" in
+                    [wW][hH][eE][rR][eE]) ;;
+                    *) i=$((i + 1)); continue ;;
+                esac
                 ;;
         esac
 
@@ -308,8 +302,8 @@ function find_keyword {
             next="${text:$((i + klen)):1}"
         fi
 
-        if [ -z "$prev" ] || [ "$prev" = " " ] || [ "$prev" = "	" ]; then
-            if [ -z "$next" ] || [ "$next" = " " ] || [ "$next" = "	" ]; then
+        if [ -z "$prev" ] || [ "$prev" = " " ]; then
+            if [ -z "$next" ] || [ "$next" = " " ]; then
                 KW_POS=$i
                 return 0
             fi
@@ -344,7 +338,7 @@ function split_on_equals {
         i=$((i + 1))
     done
 
-    if [ $in_q -ne 0 ] || [ $eq_pos -le 0 ]; then
+    if [ $eq_pos -le 0 ]; then
         return 1
     fi
 
@@ -392,7 +386,7 @@ function parse_where {
         i=$((i + 1))
     done
 
-    if [ $in_q -ne 0 ] || [ $op_pos -le 0 ]; then
+    if [ $op_pos -le 0 ]; then
         show_error "in WHERE: expected <column> <operator> <value>"
         return 1
     fi
@@ -422,9 +416,8 @@ function parse_where {
 
 # Parse "<table> [WHERE <col> = <val>]" for SELECT and DELETE
 function parse_table_and_where {
-    local text where_part
-    trim "$1"
-    text="$TRIMMED"
+    local text="$1"
+    local where_part
 
     if [ -z "$text" ]; then
         show_error "expected a table name."
@@ -542,9 +535,7 @@ function parse_drop_table {
 
 # Validate column datatype: only exact 'int' or 'varchar' allowed
 function normalize_column_type {
-    local raw
-    trim "$1"
-    raw="$TRIMMED"
+    local raw="$1"
     NORMALIZED_TYPE=""
 
     case "$raw" in
@@ -562,10 +553,10 @@ function normalize_column_type {
     esac
 }
 
-# Strip trailing "PRIMARY KEY" (case-insensitive) separated by space or tab
+# Strip trailing "PRIMARY KEY" (case-insensitive) separated by a space
 function strip_primary_key {
     local text="$1"
-    local len i ch prev_ch s11
+    local len prev_ch s11
     HAS_PK=0
     CLEAN_COL_DEF="$text"
     len=${#text}
@@ -576,24 +567,11 @@ function strip_primary_key {
 
     s11="${text:$((len - 11)):11}"
     case "$s11" in
-        [pP][rR][iI][mM][aA][rR][yY][\ \	][kK][eE][yY])
+        [pP][rR][iI][mM][aA][rR][yY]\ [kK][eE][yY])
             prev_ch="${text:$((len - 12)):1}"
-            if [ "$prev_ch" = " " ] || [ "$prev_ch" = "	" ]; then
+            if [ "$prev_ch" = " " ]; then
                 HAS_PK=1
-                i=$((len - 12))
-                while [ $i -ge 0 ]
-                do
-                    ch="${text:$i:1}"
-                    if [ "$ch" != " " ] && [ "$ch" != "	" ]; then
-                        break
-                    fi
-                    i=$((i - 1))
-                done
-                if [ $i -ge 0 ]; then
-                    CLEAN_COL_DEF="${text:0:$((i + 1))}"
-                else
-                    CLEAN_COL_DEF=""
-                fi
+                CLEAN_COL_DEF="${text:0:$((len - 12))}"
             fi
             ;;
     esac
@@ -601,9 +579,8 @@ function strip_primary_key {
 
 # Parse one column definition inside CREATE TABLE (...)
 function parse_column_def {
-    local item name type_part existing
-    trim "$1"
-    item="$TRIMMED"
+    local item="$1"
+    local name type_part existing
 
     strip_primary_key "$item"
     item="$CLEAN_COL_DEF"
@@ -661,12 +638,9 @@ function extract_outer_parens {
         return 1
     fi
 
-    # Ensure nothing non-whitespace follows the closing ')'
+    # Ensure nothing follows the closing ')'
     if [ $close_pos -lt $((len - 1)) ]; then
-        trim "${text:$((close_pos + 1))}"
-        if [ -n "$TRIMMED" ]; then
-            return 1
-        fi
+        return 1
     fi
 
     trim "${text:0:$open_pos}"
