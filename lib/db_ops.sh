@@ -4,6 +4,11 @@
 create_database() {
     local db="${PARSED_DB,,}"
 
+    if is_reserved_word "$db"; then
+        show_error "Database name '$db' is a reserved word."
+        return 1
+    fi
+
     if [ -d "$DB_ROOT/$db" ]; then
         show_error "Database '$db' already exists."
         return 1
@@ -51,7 +56,7 @@ use_database() {
 drop_database() {
     local db="${PARSED_DB,,}"
 
-    if [ -z "$db" ] || [ ! -d "$DB_ROOT/$db" ]; then
+    if [ ! -d "$DB_ROOT/$db" ]; then
         show_error "Database '$db' does not exist."
         return 1
     fi
@@ -62,7 +67,7 @@ drop_database() {
     fi
 
     # Reset CURRENT_DB if we just deleted the active database
-    if [ "${CURRENT_DB,,}" = "$db" ]; then
+    if [ "$CURRENT_DB" = "$db" ]; then
         CURRENT_DB=""
     fi
 
